@@ -6,12 +6,16 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Transaction
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface BienDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertar(bien: BienEntity): Long
+
+    @Update
+    suspend fun actualizar(bien: BienEntity)
 
     @Delete
     suspend fun eliminar(bien: BienEntity)
@@ -34,6 +38,9 @@ interface CategoriaDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertar(c: CategoriaEntity): Long
 
+    @Update
+    suspend fun actualizar(c: CategoriaEntity)
+
     @Delete
     suspend fun eliminar(c: CategoriaEntity)
 
@@ -48,6 +55,9 @@ interface CategoriaDao {
 interface DonanteDao {
     @Insert
     suspend fun insertar(d: DonanteEntity): Long
+
+    @Update
+    suspend fun actualizar(d: DonanteEntity)
 
     @Delete
     suspend fun eliminar(d: DonanteEntity)
