@@ -125,4 +125,47 @@ class InventarioDaoTest {
         assertEquals(3, db.bienDao().porId(id)?.cantidad)
         assertEquals(0, db.movimientoDao().contarDeBien(id))
     }
+
+    private suspend fun esperaValidacion(bloque: suspend () -> Unit) {
+        try { bloque(); fail("Debía fallar") } catch (e: IllegalArgumentException) { }
+    }
+
+    @Test
+    fun actualizarBienCambiaCategoriaYDonante() = runTest {
+        val d = db.donanteDao().insertar(DonanteEntity(nombre = "Ana Torres", tipo = "PERSONA"))
+        val id = bien("Jabon", 3, cat = alimentos)
+        repo.actualizarBien(db.bienDao().porId(id)!!.copy(nombre = "Jabón de tocador", categoriaId = higiene, donanteId = d, stockMinimo = 5))
+        val det = db.reporteDao().observarConDetalle().first().single()
+        assertEquals("Jabón de tocador", det.bien.nombre)
+        assertEquals("Higiene", det.categoria.nombre)
+        assertEquals("Ana Torres", det.donante?.nombre)
+    }
+
+    @Test
+    fun actualizarCategoriaYDonante() = runTest {
+        repo.guardarCategoria(CategoriaEntity(id = higiene, nombre = "Aseo personal"))
+        val d = db.donanteDao().insertar(DonanteEntity(nombre = "Supermaxi", tipo = "INSTITUCION"))
+        repo.guardarDonante(DonanteEntity(id = d, nombre = "Supermaxi Norte", tipo = "INSTITUCION"))
+        assertTrue(db.categoriaDao().observarTodas().first().any { it.nombre == "Aseo personal" })
+        assertEquals("Supermaxi Norte", db.donanteDao().observarTodos().first().single().nombre)
+    }
+
+    @Test
+    fun categoriaRepetidaSeRechaza() = runTest {
+        esperaValidacion { repo.guardarCategoria(CategoriaEntity(nombre = "Alimentos")) }
+        esperaError { repo.guardarCategoria(CategoriaEntity(id = higiene, nombre = "Alimentos")) }
+        assertEquals(2, db.categoriaDao().contar())
+    }
+
+    @Test
+    fun limitesDeCantidad() = runTest {
+        val id = repo.registrarDonacion(null, BienEntity(nombre = "Fideo", cantidad = InventarioRepository.MAXIMO, categoriaId = alimentos))
+        assertEquals(9999, db.bienDao().porId(id)?.cantidad)
+        esperaValidacion { repo.mover(id, "ENTRADA", 1) }
+        esperaValidacion { repo.registrarDonacion(null, BienEntity(nombre = "Sal", cantidad = 0, categoriaId = alimentos)) }
+        esperaValidacion { repo.registrarDonacion(null, BienEntity(nombre = "Sal", cantidad = 10000, categoriaId = alimentos)) }
+        esperaValidacion { repo.registrarDonacion(null, BienEntity(nombre = "  ", cantidad = 5, categoriaId = alimentos)) }
+        repo.mover(id, "SALIDA", 9999)
+        assertEquals(0, db.bienDao().porId(id)?.cantidad)
+    }
 }
