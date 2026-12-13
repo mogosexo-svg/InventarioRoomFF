@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.bryanbaquero.inventarioroom.data.CategoriaEntity
+import com.bryanbaquero.inventarioroom.data.DonanteEntity
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -75,6 +77,8 @@ fun PantallaInventario(vm: InventarioViewModel, avisos: SnackbarHostState, onNue
     val bienes by vm.bienes.collectAsState()
     val totales by vm.totales.collectAsState()
     val bajo by vm.stockBajo.collectAsState()
+    val usuario by vm.usuario.collectAsState()
+    val hoy = remember { SimpleDateFormat("dd/MM/yyyy", Locale.US).format(Date()) }
     Scaffold(
         topBar = { Barra("Inventario FF · Room", acciones = { TextButton(onClick = onAdmin) { Text("Catálogos", color = Color.White) } }) },
         snackbarHost = { SnackbarHost(avisos) },
@@ -92,6 +96,7 @@ fun PantallaInventario(vm: InventarioViewModel, avisos: SnackbarHostState, onNue
                     Modifier.fillMaxWidth().background(Azul, RoundedCornerShape(20.dp)).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Text("Usuario: ${usuario.ifEmpty { "sin registrar" }} · $hoy", color = Color(0xFFFFB68F), fontWeight = FontWeight.Bold)
                     Text("Unidades por categoría (JOIN)", color = Color.White, fontWeight = FontWeight.Bold)
                     totales.forEach { Text("${it.categoria}: ${it.total} u.", color = Color.White) }
                     Text("Stock bajo: ${bajo.size} bienes", color = Color(0xFFFFB68F), fontWeight = FontWeight.Bold)
@@ -152,7 +157,7 @@ fun PantallaDonacion(vm: InventarioViewModel, avisos: SnackbarHostState, onVolve
 }
 
 @Composable
-fun PantallaDetalle(vm: InventarioViewModel, avisos: SnackbarHostState, bienId: Long, onVolver: () -> Unit) {
+fun PantallaDetalle(vm: InventarioViewModel, avisos: SnackbarHostState, bienId: Long, onEditar: () -> Unit, onVolver: () -> Unit) {
     val bienes by vm.bienes.collectAsState()
     val movs by remember(bienId) { vm.movimientos(bienId) }.collectAsState(emptyList())
     val d = bienes.find { it.bien.id == bienId }
@@ -173,6 +178,7 @@ fun PantallaDetalle(vm: InventarioViewModel, avisos: SnackbarHostState, bienId: 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(onClick = { vm.mover(bienId, "ENTRADA", 5) }) { Text("Entrada +5") }
                     OutlinedButton(onClick = { vm.mover(bienId, "SALIDA", 5) }) { Text("Salida -5") }
+                    OutlinedButton(onClick = onEditar) { Text("Editar") }
                 }
             }
             item { Text("Historial de movimientos (${movs.size})", fontWeight = FontWeight.Bold) }
@@ -193,25 +199,87 @@ fun PantallaDetalle(vm: InventarioViewModel, avisos: SnackbarHostState, bienId: 
 }
 
 @Composable
+fun PantallaEditar(vm: InventarioViewModel, avisos: SnackbarHostState, bienId: Long, onVolver: () -> Unit) {
+    val bienes by vm.bienes.collectAsState()
+    val categorias by vm.categorias.collectAsState()
+    val donantes by vm.donantes.collectAsState()
+    val d = bienes.find { it.bien.id == bienId } ?: return
+    var nombre by rememberSaveable { mutableStateOf(d.bien.nombre) }
+    var minimo by rememberSaveable { mutableStateOf(d.bien.stockMinimo.toString()) }
+    var codigo by rememberSaveable { mutableStateOf(d.bien.codigoBarras.orEmpty()) }
+    var categoria by rememberSaveable { mutableStateOf(d.bien.categoriaId) }
+    var donante by rememberSaveable { mutableStateOf(d.bien.donanteId ?: 0L) }
+    Scaffold(topBar = { Barra("Editar bien", onVolver) }, snackbarHost = { SnackbarHost(avisos) }) { espacio ->
+        Column(
+            Modifier.fillMaxSize().padding(espacio).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            OutlinedTextField(nombre, { nombre = it }, label = { Text("Nombre del bien") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(minimo, { minimo = it.filter(Char::isDigit) }, label = { Text("Stock mínimo") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            OutlinedTextField(codigo, { codigo = it.filter(Char::isDigit) }, label = { Text("Código de barras") }, singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth())
+            Text("Categoría")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                categorias.forEach { c -> FilterChip(selected = categoria == c.id, onClick = { categoria = c.id }, label = { Text(c.nombre) }) }
+            }
+            Text("Donante")
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = donante == 0L, onClick = { donante = 0L }, label = { Text("Anónimo") })
+                donantes.forEach { dn -> FilterChip(selected = donante == dn.id, onClick = { donante = dn.id }, label = { Text(dn.nombre) }) }
+            }
+            Text("La cantidad se cambia con entradas y salidas para no perder el historial.", style = MaterialTheme.typography.bodySmall)
+            Button(
+                onClick = {
+                    vm.editarBien(
+                        d.bien.copy(nombre = nombre, stockMinimo = minimo.toIntOrNull() ?: -1, codigoBarras = codigo.ifEmpty { null },
+                            categoriaId = categoria, donanteId = donante.takeIf { it != 0L }), onVolver
+                    )
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Guardar cambios") }
+        }
+    }
+}
+
+@Composable
+fun Catalogo(titulo: String, nombres: List<Pair<Long, String>>, onGuardar: (Long, String) -> Unit, onEliminar: (Long) -> Unit) {
+    var id by rememberSaveable { mutableStateOf(0L) }
+    var texto by rememberSaveable { mutableStateOf("") }
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(titulo, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(texto, { texto = it }, label = { Text(if (id == 0L) "Nuevo" else "Editando") }, singleLine = true, modifier = Modifier.weight(1f))
+            TextButton(onClick = { onGuardar(id, texto); id = 0L; texto = "" }) { Text(if (id == 0L) "Agregar" else "Guardar") }
+        }
+        nombres.forEach { (clave, nombre) ->
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { id = clave; texto = nombre }, modifier = Modifier.weight(1f)) { Text(nombre, Modifier.fillMaxWidth()) }
+                TextButton(onClick = { onEliminar(clave) }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+            }
+        }
+    }
+}
+
+@Composable
 fun PantallaCatalogos(vm: InventarioViewModel, avisos: SnackbarHostState, onVolver: () -> Unit) {
     val categorias by vm.categorias.collectAsState()
     val donantes by vm.donantes.collectAsState()
+    val usuario by vm.usuario.collectAsState()
+    var nombreUsuario by rememberSaveable(usuario) { mutableStateOf(usuario) }
     Scaffold(topBar = { Barra("Catálogos", onVolver) }, snackbarHost = { SnackbarHost(avisos) }) { espacio ->
-        LazyColumn(Modifier.fillMaxSize().padding(espacio), contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item { Text("Categorías · eliminar usa RESTRICT", fontWeight = FontWeight.Bold) }
-            items(categorias, key = { "c" + it.id }) { c ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(c.nombre, Modifier.weight(1f))
-                    TextButton(onClick = { vm.eliminarCategoria(c) }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
-                }
+        Column(Modifier.fillMaxSize().padding(espacio).verticalScroll(rememberScrollState()).padding(16.dp)) {
+            Text("Usuario responsable (DataStore)", fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(nombreUsuario, { nombreUsuario = it }, singleLine = true, modifier = Modifier.weight(1f))
+                TextButton(onClick = { vm.guardarUsuario(nombreUsuario) }) { Text("Guardar") }
             }
-            item { Text("Donantes · eliminar usa SET_NULL", fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp)) }
-            items(donantes, key = { "d" + it.id }) { dn ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${dn.nombre} (${dn.tipo.lowercase()})", Modifier.weight(1f))
-                    TextButton(onClick = { vm.eliminarDonante(dn) }) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
-                }
-            }
+            Catalogo("Categorías · eliminar usa RESTRICT", categorias.map { it.id to it.nombre },
+                { id, n -> vm.guardarCategoria(categorias.find { it.id == id }?.copy(nombre = n) ?: CategoriaEntity(nombre = n)) },
+                { id -> categorias.find { it.id == id }?.let(vm::eliminarCategoria) })
+            Catalogo("Donantes · eliminar usa SET_NULL", donantes.map { it.id to "${it.nombre}" },
+                { id, n -> vm.guardarDonante(donantes.find { it.id == id }?.copy(nombre = n) ?: DonanteEntity(nombre = n, tipo = "PERSONA")) },
+                { id -> donantes.find { it.id == id }?.let(vm::eliminarDonante) })
         }
     }
 }

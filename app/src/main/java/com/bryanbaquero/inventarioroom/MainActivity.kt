@@ -33,7 +33,11 @@ class MainActivity : ComponentActivity() {
                     composable("donacion") { PantallaDonacion(vm, avisos) { nav.popBackStack("inventario", false) } }
                     composable("catalogos") { PantallaCatalogos(vm, avisos) { nav.popBackStack() } }
                     composable("detalle/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
-                        PantallaDetalle(vm, avisos, it.arguments?.getLong("id") ?: 0) { nav.popBackStack("inventario", false) }
+                        val id = it.arguments?.getLong("id") ?: 0
+                        PantallaDetalle(vm, avisos, id, { nav.navigate("editar/$id") }) { nav.popBackStack("inventario", false) }
+                    }
+                    composable("editar/{id}", arguments = listOf(navArgument("id") { type = NavType.LongType })) {
+                        PantallaEditar(vm, avisos, it.arguments?.getLong("id") ?: 0) { nav.popBackStack() }
                     }
                 }
             }
